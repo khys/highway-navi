@@ -1,0 +1,54 @@
+plugins { id "com.android.application" }
+
+// versionCode 8 / versionName 0.8 — AndroidManifest のコメントと合わせて変更すること
+android {
+    namespace "io.github.khys.highwaynavi"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "io.github.khys.highwaynavi"
+        minSdk 26
+        // Play の新規アプリ要件（2026-08-31 以降 API 36 以上）に合わせる
+        targetSdk 36
+        versionCode 8
+        versionName "0.8"
+    }
+
+    signingConfigs {
+        unified {
+            // 中央管理の統一署名鍵。鍵とパスワードはリポジトリ/Drive に出さない。
+            // 鍵が無い場合は勝手に代替鍵を作らず、ビルドを止める。
+            def ksPath = System.getenv("MUSE_UNIFIED_KS")
+                    ?: "${System.getProperty('user.home')}/workspace/signing/muse-unified.keystore"
+            def pwPath = System.getenv("MUSE_UNIFIED_PW_FILE")
+                    ?: "${System.getProperty('user.home')}/workspace/signing/.keystore-password"
+            if (!file(ksPath).exists() || !file(pwPath).exists()) {
+                throw new GradleException("unified signing key not found: ${ksPath}")
+            }
+            storeFile file(ksPath)
+            storePassword file(pwPath).text.readLines()[0]
+            keyAlias "muse"
+            keyPassword file(pwPath).text.readLines()[0]
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.unified
+            minifyEnabled false
+        }
+        debug {
+            signingConfig signingConfigs.unified
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.car.app:app:1.8.0"
+    implementation "androidx.car.app:app-projected:1.8.0"
+}

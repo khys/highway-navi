@@ -1,0 +1,11 @@
+*.apk
+*.aab
+*.idsig
+build-manual/
+build-aab/
+tests/build/
+libs/*.jar
+libs/*.aar
+preview/
+osm/data/
+__pycache__/
