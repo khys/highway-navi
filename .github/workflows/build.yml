@@ -58,18 +58,19 @@ jobs:
       - name: Run JVM tests
         run: bash tests/run-tests.sh
 
+      # Gradle はリポジトリ同梱の wrapper（gradle/wrapper/）で実行する。
+      # compileSdk 36 には AGP 8.9.1 以上が必要で、その AGP は
+      # Gradle 8.11.1 以上を要求するため wrapper も 8.11.1 に固定する
+      # （build.gradle の AGP 更新とセットで見直す）。
+      # setup-gradle はキャッシュと wrapper 検証のために使う
+      # （gradle-version 未指定なら wrapper の版を使う）。
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          # compileSdk 36 には AGP 8.9.1 以上が必要で、その AGP は
-          # Gradle 8.11.1 以上を要求する（build.gradle の AGP 更新とセット）
-          gradle-version: '8.11.1'
           cache-provider: basic
 
-
-
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
@@ -100,7 +101,7 @@ jobs:
           KEYSTORE_PATH: ${{ runner.temp }}/muse-unified.keystore
           KEYSTORE_PASSWORD: ${{ secrets.MUSE_UNIFIED_KEYSTORE_PASSWORD }}
           KEY_ALIAS: muse
-        run: gradle :app:bundleRelease --stacktrace
+        run: ./gradlew :app:bundleRelease --stacktrace
 
       - name: Verify AAB signature
         if: env.SIGN_AAB == 'true'
