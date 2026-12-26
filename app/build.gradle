@@ -1,6 +1,6 @@
 plugins { id "com.android.application" }
 
-// versionCode 8 / versionName 0.8 — AndroidManifest のコメントと合わせて変更すること
+// versionCode 9 / versionName 0.9 — AndroidManifest のコメントと合わせて変更すること
 
 // Release signing is opt-in via environment variables so that local and
 // pull-request builds work without the key. CI sets all three variables
@@ -20,8 +20,8 @@ android {
         minSdk 26
         // Play の新規アプリ要件（2026-08-31 以降 API 36 以上）に合わせる
         targetSdk 36
-        versionCode 8
-        versionName "0.8"
+        versionCode 9
+        versionName "0.9"
     }
 
     signingConfigs {
