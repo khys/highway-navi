@@ -168,7 +168,10 @@ public final class MainActivity extends Activity {
                 11, MUTED, false));
         root.addView(logCard);
 
-        root.addView(text("地点座標: © OpenStreetMap contributors (ODbL)",
+        root.addView(text("施設表示（食事・給油等）はOSMに登録がある分だけです。"
+                        + "表示がないSA/PAにも施設がある場合があります。",
+                12, MUTED, false));
+        root.addView(text("地点座標・施設情報: © OpenStreetMap contributors (ODbL)",
                 12, MUTED, false));
     }
 
