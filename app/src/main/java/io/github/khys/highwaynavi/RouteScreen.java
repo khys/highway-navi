@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 
@@ -14,37 +16,56 @@ import androidx.car.app.Screen;
 import androidx.car.app.constraints.ConstraintManager;
 import androidx.car.app.model.Action;
 import androidx.car.app.model.ActionStrip;
-import androidx.car.app.model.CarLocation;
 import androidx.car.app.model.Distance;
 import androidx.car.app.model.DistanceSpan;
 import androidx.car.app.model.ItemList;
 import androidx.car.app.model.ListTemplate;
-import androidx.car.app.model.Metadata;
-import androidx.car.app.model.Place;
-import androidx.car.app.model.PlaceListMapTemplate;
-import androidx.car.app.model.PlaceMarker;
 import androidx.car.app.model.Row;
 import androidx.car.app.model.Template;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleEventObserver;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Car-side point list for one sample route, in route order.
+ * Car-side point list for one sample route: points still ahead of the
+ * current position, nearest first, with approximate route-along
+ * remaining distance. ListTemplate only — the earlier
+ * PlaceListMapTemplate showed the selected SA/PA on a map pane, which
+ * the user found useless while driving (2026-12-26 DHU check).
  *
- * The route-name sequence (e.g. 湾岸線 → C2 → 5号線 → 外環 → 関越道) has
- * no dedicated slot in PlaceListMapTemplate/ListTemplate, so it is
- * shown two ways for the real-car check: as the first row of page 1
- * (title 路線：…, carrying the first point's place/distance so the map
- * template accepts it) and in the template title. Which of these
- * survives truncation on the head unit is part of what we verify.
+ * The set of displayed points is fixed when the screen opens; a timer
+ * refreshes only the distance values (distance-only updates do not
+ * consume the 5-step task limit, row roll-up would). Reopening the
+ * screen re-estimates progress and drops passed points.
  *
- * With location permission this is a PlaceListMapTemplate; without it,
- * rows cannot carry the required distance span, so it falls back to a
- * plain ListTemplate.
+ * Without a usable position (no permission, no fix, or far off the
+ * selected route) it falls back to plain route order with
+ * straight-line distances, and says so in the first row.
+ *
+ * Action strip holds at most one custom-title action (Car App Library
+ * limit; two crashed よく行く店ナビ v0.12 in DHU). Paging is therefore
+ * list-end rows, like fav v0.13.
  */
 public final class RouteScreen extends Screen {
+    private static final long REFRESH_MS = 15_000;
+
     private final SampleRoutes.Route route;
     private final int page;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable refresh = new Runnable() {
+        @Override
+        public void run() {
+            invalidate();
+            handler.postDelayed(this, REFRESH_MS);
+        }
+    };
+
+    /** Points fixed at first template build; null until then. */
+    private List<SampleRoutes.Point> displayPoints;
+    /** True when progress estimation succeeded at first build. */
+    private boolean progressMode;
 
     public RouteScreen(CarContext carContext, SampleRoutes.Route route, int page) {
         super(carContext);
@@ -52,123 +73,183 @@ public final class RouteScreen extends Screen {
         this.page = page;
         DiagLog.observeScreen(this, "RouteScreen(route=" + route.id
                 + ", page=" + page + ")");
+        getLifecycle().addObserver((LifecycleEventObserver) (owner, event) -> {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                handler.removeCallbacks(refresh);
+                handler.postDelayed(refresh, REFRESH_MS);
+            } else if (event == Lifecycle.Event.ON_PAUSE
+                    || event == Lifecycle.Event.ON_DESTROY) {
+                handler.removeCallbacks(refresh);
+            }
+        });
     }
 
     @Override
     public Template onGetTemplate() {
         CarContext context = getCarContext();
-        List<SampleRoutes.Point> points = route.points;
         Location here = lastKnownLocation(context);
-        boolean mapMode = here != null;
-        int limit = contentLimit(context, mapMode);
-        // Page 1 spends one row on the route-name guidance row.
-        int firstPageCapacity = Math.max(1, limit - 1);
-        int pageCount = points.size() <= firstPageCapacity ? 1
-                : 1 + (points.size() - firstPageCapacity + limit - 1) / limit;
+        if (displayPoints == null) {
+            fixDisplayPoints(here);
+        }
+        int limit = contentLimit(context);
+        // Reserve rows: guidance row on page 1, paging rows at list end.
+        int capacity = Math.max(1, limit - 2);
+        int pageCount = Math.max(1,
+                (displayPoints.size() + capacity - 1) / capacity);
         int safePage = Math.min(page, pageCount - 1);
-        int from = safePage == 0 ? 0
-                : firstPageCapacity + (safePage - 1) * limit;
-        int to = Math.min(from + (safePage == 0 ? firstPageCapacity : limit),
-                points.size());
+        int from = safePage * capacity;
+        int to = Math.min(from + capacity, displayPoints.size());
 
         ItemList.Builder list = new ItemList.Builder();
         if (safePage == 0) {
-            list.addItem(guidanceRow(context, here, mapMode));
+            list.addItem(guidanceRow(here));
         }
         for (int i = from; i < to; i++) {
-            list.addItem(pointRow(context, here, mapMode, points.get(i), i - from + 1));
+            list.addItem(pointRow(here, displayPoints.get(i)));
+        }
+        if (displayPoints.isEmpty()) {
+            list.addItem(new Row.Builder()
+                    .setTitle("この先の地点はありません")
+                    .addText("ルートの終点を通り過ぎた可能性があります")
+                    .build());
+        }
+        if (safePage > 0) {
+            list.addItem(new Row.Builder()
+                    .setTitle("前へ（" + (safePage + 1) + "/" + pageCount + "）")
+                    .setOnClickListener(() -> {
+                        DiagLog.log(context, "car",
+                                "RouteScreen paging 前へ from page=" + safePage);
+                        getScreenManager().pop();
+                    })
+                    .build());
+        }
+        if (safePage + 1 < pageCount) {
+            list.addItem(new Row.Builder()
+                    .setTitle("次へ（" + (safePage + 1) + "/" + pageCount + "）")
+                    .setOnClickListener(() -> {
+                        DiagLog.log(context, "car",
+                                "RouteScreen paging 次へ from page=" + safePage);
+                        getScreenManager().push(
+                                new RouteScreen(context, route, safePage + 1));
+                    })
+                    .build());
         }
 
-        String title = route.routeLine;
-        ActionStrip strip = pagingStrip(safePage, pageCount, mapMode);
-        DiagLog.log(context, "car", "RouteScreen template="
-                + (mapMode ? "PlaceListMapTemplate" : "ListTemplate")
+        DiagLog.log(context, "car", "RouteScreen template=ListTemplate"
                 + " route=" + route.id
-                + " rows=" + (to - from) + "/" + points.size()
+                + " rows=" + (to - from) + "/" + displayPoints.size()
                 + " page=" + (safePage + 1) + "/" + pageCount
-                + " limit=" + limit + " mapMode=" + mapMode
-                + " titleLen=" + title.length()
+                + " limit=" + limit + " progressMode=" + progressMode
                 + " location=" + locationText(here));
 
-        if (mapMode) {
-            PlaceListMapTemplate.Builder builder = new PlaceListMapTemplate.Builder()
-                    .setTitle(title)
-                    .setHeaderAction(Action.BACK)
-                    .setItemList(list.build())
-                    .setCurrentLocationEnabled(context.checkSelfPermission(
-                            Manifest.permission.ACCESS_FINE_LOCATION)
-                            == PackageManager.PERMISSION_GRANTED)
-                    .setAnchor(new Place.Builder(
-                            CarLocation.create(here.getLatitude(), here.getLongitude()))
-                            .build())
-                    .setOnContentRefreshListener(() -> {
-                        DiagLog.log(context, "car",
-                                "RouteScreen onContentRefresh page=" + page);
-                        invalidate();
-                    });
-            if (strip != null) {
-                builder.setActionStrip(strip);
-            }
-            return builder.build();
-        }
-        ListTemplate.Builder builder = new ListTemplate.Builder()
-                .setTitle(title)
+        return new ListTemplate.Builder()
+                .setTitle(route.routeLine)
                 .setHeaderAction(Action.BACK)
-                .setSingleList(list.build());
-        if (strip != null) {
-            builder.setActionStrip(strip);
-        }
-        return builder.build();
-    }
-
-    private Row guidanceRow(CarContext context, Location here, boolean mapMode) {
-        SampleRoutes.Point first = route.points.get(0);
-        Row.Builder row = new Row.Builder()
-                .setTitle("路線：" + route.routeLine)
-                .setOnClickListener(() -> DiagLog.log(context, "car",
-                        "RouteScreen guidance row tap route=" + route.id));
-        if (mapMode) {
-            row.addText(distanceText(here, first, route.title));
-            row.setMetadata(placeMetadata(first, "路"));
-        } else {
-            row.addText(route.title);
-        }
-        return row.build();
-    }
-
-    private Row pointRow(CarContext context, Location here, boolean mapMode,
-                         SampleRoutes.Point point, int markerNumber) {
-        Row.Builder row = new Row.Builder()
-                .setTitle(point.name)
-                .setOnClickListener(() -> openInNavi(point));
-        if (mapMode) {
-            row.addText(distanceText(here, point, point.kindAndRoute()));
-            row.setMetadata(placeMetadata(point, String.valueOf(markerNumber)));
-        } else {
-            row.addText(point.kindAndRoute());
-        }
-        return row.build();
-    }
-
-    private Metadata placeMetadata(SampleRoutes.Point point, String label) {
-        return new Metadata.Builder()
-                .setPlace(new Place.Builder(CarLocation.create(point.lat, point.lon))
-                        .setMarker(new PlaceMarker.Builder().setLabel(label).build())
+                .setSingleList(list.build())
+                .setActionStrip(new ActionStrip.Builder()
+                        .addAction(new Action.Builder()
+                                .setTitle("記録")
+                                .setOnClickListener(() -> CarToast.makeText(
+                                        context,
+                                        DiagLog.recordMarker(context,
+                                                "RouteScreen(route=" + route.id
+                                                        + ",page=" + safePage + ")",
+                                                ConstraintManager
+                                                        .CONTENT_LIMIT_TYPE_LIST),
+                                        CarToast.LENGTH_LONG).show())
+                                .build())
                         .build())
                 .build();
     }
 
-    private SpannableStringBuilder distanceText(Location here,
-                                                SampleRoutes.Point point,
-                                                String suffix) {
-        float[] dist = new float[1];
-        Location.distanceBetween(here.getLatitude(), here.getLongitude(),
-                point.lat, point.lon, dist);
-        SpannableStringBuilder text = new SpannableStringBuilder();
-        text.append(" ", DistanceSpan.create(distanceOf(dist[0])),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.append(" · ").append(suffix);
-        return text;
+    /** Decide once which points this screen shows (no auto roll-up). */
+    private void fixDisplayPoints(Location here) {
+        RouteProgress.Estimate estimate = here == null ? null
+                : RouteProgress.estimate(route,
+                        here.getLatitude(), here.getLongitude());
+        if (estimate != null) {
+            progressMode = true;
+            displayPoints = new ArrayList<>();
+            for (RouteProgress.Ahead a : estimate.ahead) {
+                displayPoints.add(a.point);
+            }
+            DiagLog.log(getCarContext(), "car",
+                    "RouteScreen progress ahead=" + displayPoints.size()
+                            + "/" + route.points.size()
+                            + " lateralM=" + Math.round(estimate.lateralMeters));
+        } else {
+            progressMode = false;
+            displayPoints = route.points;
+            DiagLog.log(getCarContext(), "car",
+                    "RouteScreen progress fallback location="
+                            + locationText(here));
+        }
+    }
+
+    private Row guidanceRow(Location here) {
+        String status;
+        if (progressMode) {
+            status = "現在地から先の地点（距離は概算）";
+        } else if (here == null) {
+            status = "現在地が取れないためルート順に全地点を表示";
+        } else {
+            status = "選択ルートから離れているためルート順に全地点を表示";
+        }
+        return new Row.Builder()
+                .setTitle("路線：" + route.routeLine)
+                .addText(status)
+                .addText("施設表示はOSM登録分のみ（表示なし≠施設なし）")
+                .setOnClickListener(() -> DiagLog.log(getCarContext(), "car",
+                        "RouteScreen guidance row tap route=" + route.id))
+                .build();
+    }
+
+    private Row pointRow(Location here, SampleRoutes.Point point) {
+        Row.Builder row = new Row.Builder()
+                .setTitle(point.name)
+                .setOnClickListener(() -> openInNavi(point));
+        StringBuilder suffix = new StringBuilder(point.kindAndRoute());
+        String facilities = Facilities.labelFor(point);
+        if (facilities != null) {
+            suffix.append(" · ").append(facilities);
+        }
+        Double remaining = remainingMeters(here, point);
+        if (remaining != null) {
+            SpannableStringBuilder text = new SpannableStringBuilder();
+            text.append("あと ");
+            text.append(" ", DistanceSpan.create(distanceOf(remaining)),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.append(" · ").append(suffix);
+            row.addText(text);
+        } else {
+            row.addText(suffix.toString());
+        }
+        return row.build();
+    }
+
+    /**
+     * Route-along remaining distance in progress mode (recomputed from
+     * the latest fix, clamped at 0 for points just passed), otherwise
+     * straight-line distance; null without a position.
+     */
+    private Double remainingMeters(Location here, SampleRoutes.Point point) {
+        if (here == null) {
+            return null;
+        }
+        if (progressMode) {
+            RouteProgress.Estimate estimate = RouteProgress.estimate(route,
+                    here.getLatitude(), here.getLongitude());
+            if (estimate != null) {
+                for (RouteProgress.Ahead a : estimate.ahead) {
+                    if (a.point == point) {
+                        return a.remainingMeters;
+                    }
+                }
+                return 0.0;
+            }
+        }
+        return SampleRoutes.distanceMeters(here.getLatitude(),
+                here.getLongitude(), point.lat, point.lon);
     }
 
     private void openInNavi(SampleRoutes.Point point) {
@@ -184,48 +265,6 @@ public final class RouteScreen extends Screen {
         }
     }
 
-    private ActionStrip pagingStrip(int safePage, int pageCount, boolean mapMode) {
-        ActionStrip.Builder strip = new ActionStrip.Builder();
-        int buttons = 0;
-        if (safePage > 0) {
-            strip.addAction(new Action.Builder()
-                    .setTitle("前へ")
-                    .setOnClickListener(() -> {
-                        DiagLog.log(getCarContext(), "car",
-                                "RouteScreen paging 前へ from page=" + safePage);
-                        getScreenManager().pop();
-                    })
-                    .build());
-            buttons++;
-        }
-        if (safePage + 1 < pageCount) {
-            strip.addAction(new Action.Builder()
-                    .setTitle("次へ")
-                    .setOnClickListener(() -> {
-                        DiagLog.log(getCarContext(), "car",
-                                "RouteScreen paging 次へ from page=" + safePage);
-                        getScreenManager().push(
-                                new RouteScreen(getCarContext(), route, safePage + 1));
-                    })
-                    .build());
-            buttons++;
-        }
-        if (buttons < 2) {
-            int limitType = mapMode
-                    ? ConstraintManager.CONTENT_LIMIT_TYPE_PLACE_LIST
-                    : ConstraintManager.CONTENT_LIMIT_TYPE_LIST;
-            strip.addAction(new Action.Builder()
-                    .setTitle("記録")
-                    .setOnClickListener(() -> CarToast.makeText(getCarContext(),
-                            DiagLog.recordMarker(getCarContext(),
-                                    "RouteScreen(route=" + route.id
-                                            + ",page=" + safePage + ")", limitType),
-                            CarToast.LENGTH_LONG).show())
-                    .build());
-        }
-        return strip.build();
-    }
-
     /** Provider / age / accuracy only; coordinates stay out of the log. */
     private static String locationText(Location here) {
         if (here == null) {
@@ -237,12 +276,10 @@ public final class RouteScreen extends Screen {
                 ? String.valueOf(Math.round(here.getAccuracy())) : "?");
     }
 
-    private int contentLimit(CarContext context, boolean mapMode) {
+    private int contentLimit(CarContext context) {
         try {
             int limit = context.getCarService(ConstraintManager.class)
-                    .getContentLimit(mapMode
-                            ? ConstraintManager.CONTENT_LIMIT_TYPE_PLACE_LIST
-                            : ConstraintManager.CONTENT_LIMIT_TYPE_LIST);
+                    .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST);
             if (limit > 0) {
                 return limit;
             }
@@ -251,9 +288,9 @@ public final class RouteScreen extends Screen {
         return 6;
     }
 
-    private static Distance distanceOf(float meters) {
-        if (meters < 1000f) {
-            return Distance.create(Math.round(meters / 10f) * 10.0,
+    private static Distance distanceOf(double meters) {
+        if (meters < 1000) {
+            return Distance.create(Math.round(meters / 10.0) * 10.0,
                     Distance.UNIT_METERS);
         }
         return Distance.create(meters / 1000.0, Distance.UNIT_KILOMETERS_P1);
