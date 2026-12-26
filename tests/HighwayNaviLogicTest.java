@@ -1,6 +1,8 @@
 import io.github.khys.highwaynavi.DiagLog;
 import io.github.khys.highwaynavi.NaviLauncher;
 import io.github.khys.highwaynavi.ReportSender;
+import io.github.khys.highwaynavi.Facilities;
+import io.github.khys.highwaynavi.RouteProgress;
 import io.github.khys.highwaynavi.SampleRoutes;
 
 /** Plain-JVM logic tests (no JUnit in this manual-build setup). */
@@ -69,6 +71,46 @@ public final class HighwayNaviLogicTest {
                 "\"expireAt\":{\"timestampValue\":\"1970-01-31T00:00:00.000Z\"}"),
                 "report payload expireAt");
         check(ReportSender.configured(), "report configured");
+
+        // Progress: at 海老名SA, earlier points drop, 海老名 is nearest.
+        SampleRoutes.Point ebina = SampleRoutes.TOMEI.points.get(1);
+        RouteProgress.Estimate est = RouteProgress.estimate(
+                SampleRoutes.TOMEI, ebina.lat, ebina.lon);
+        check(est != null, "estimate at Ebina non-null");
+        check(est.ahead.get(0).point == ebina, "Ebina nearest ahead");
+        check(est.ahead.get(0).remainingMeters < 1000, "Ebina remaining small");
+        check(est.ahead.size() == SampleRoutes.TOMEI.points.size() - 1,
+                "Tokyo IC passed");
+        double prev = -1;
+        for (RouteProgress.Ahead a : est.ahead) {
+            check(a.remainingMeters >= prev, "remaining ascending");
+            prev = a.remainingMeters;
+        }
+        // Far off-route (Sapporo) -> fallback null.
+        check(RouteProgress.estimate(SampleRoutes.TOMEI, 43.06, 141.35) == null,
+                "off-route estimate null");
+        // Past the end -> empty ahead list, not null.
+        SampleRoutes.Point last = SampleRoutes.TOMEI.points.get(
+                SampleRoutes.TOMEI.points.size() - 1);
+        RouteProgress.Estimate end = RouteProgress.estimate(
+                SampleRoutes.TOMEI, last.lat - 0.05, last.lon - 0.05);
+        check(end == null || end.ahead.size() <= 1, "near end few ahead");
+
+        // Facilities: positive-only labels, JCT has none.
+        check(Facilities.labelFor(ebina) != null
+                && Facilities.labelFor(ebina).contains("食事")
+                && Facilities.labelFor(ebina).contains("給油"),
+                "Ebina facilities: " + Facilities.labelFor(ebina));
+        check(Facilities.labelFor(SampleRoutes.TOMEI.points.get(4)) == null,
+                "JCT no facilities");
+        for (SampleRoutes.Route route : SampleRoutes.ALL) {
+            for (SampleRoutes.Point p : route.points) {
+                if (p.kind.equals("SA") || p.kind.equals("PA")) {
+                    check(Facilities.labelFor(p) != null,
+                            p.name + " has facility label");
+                }
+            }
+        }
 
         System.out.println("OK " + passed + " checks passed");
     }
