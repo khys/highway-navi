@@ -35,4 +35,28 @@ public final class Facilities {
         }
         return BY_POINT.get(point.name);
     }
+
+    /**
+     * First {@code maxItems} categories of the full label, for the car
+     * list where a 7-item label wrapped mid-word (DHU check
+     * 2026-12-27). The phone side shows the full label.
+     */
+    public static String topLabelFor(SampleRoutes.Point point, int maxItems) {
+        String label = labelFor(point);
+        if (label == null) {
+            return null;
+        }
+        String[] items = label.split("・");
+        if (items.length <= maxItems) {
+            return label;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < maxItems; i++) {
+            if (i > 0) {
+                sb.append("・");
+            }
+            sb.append(items[i]);
+        }
+        return sb.toString();
+    }
 }
