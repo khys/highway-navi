@@ -2,6 +2,7 @@ package io.github.khys.highwaynavi;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -168,11 +169,39 @@ public final class MainActivity extends Activity {
                 11, MUTED, false));
         root.addView(logCard);
 
-        root.addView(text("施設表示（食事・給油等）はOSMに登録がある分だけです。"
+        root.addView(text("施設表示（食事・給油等）はOSMとOverture Mapsに"
+                        + "登録がある分だけです。"
                         + "表示がないSA/PAにも施設がある場合があります。",
                 12, MUTED, false));
-        root.addView(text("地点座標・施設情報: © OpenStreetMap contributors (ODbL)",
+        root.addView(text("地点座標・施設情報: © OpenStreetMap contributors (ODbL)"
+                        + " / Overture Maps Foundation"
+                        + " (CDLA Permissive 2.0・Apache 2.0・CC0-1.0)",
                 12, MUTED, false));
+        Button licenses = button("データ出典とライセンス");
+        licenses.setOnClickListener(v -> showLicenses());
+        root.addView(licenses);
+    }
+
+    /** Data attribution + full license texts (res/raw/licenses.txt). */
+    private void showLicenses() {
+        String body;
+        try (java.io.InputStream in =
+                     getResources().openRawResource(R.raw.licenses)) {
+            body = new String(in.readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            body = "ライセンス文を読み込めませんでした";
+        }
+        TextView view = text(body, 12, 0xFF1A1A1A, false);
+        int pad = dp(16);
+        view.setPadding(pad, pad, pad, pad);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(view);
+        new AlertDialog.Builder(this)
+                .setTitle("データ出典とライセンス")
+                .setView(scroll)
+                .setPositiveButton("閉じる", null)
+                .show();
     }
 
     private Button linkButton(String label, String url) {
