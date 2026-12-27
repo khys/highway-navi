@@ -7,21 +7,18 @@ import android.location.Location;
 import android.location.LocationManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 
 import androidx.car.app.CarContext;
 import androidx.car.app.CarToast;
 import androidx.car.app.Screen;
 import androidx.car.app.constraints.ConstraintManager;
 import androidx.car.app.model.Action;
-import androidx.car.app.model.ActionStrip;
-import androidx.car.app.model.Distance;
-import androidx.car.app.model.DistanceSpan;
+import androidx.car.app.model.CarIcon;
 import androidx.car.app.model.ItemList;
 import androidx.car.app.model.ListTemplate;
 import androidx.car.app.model.Row;
 import androidx.car.app.model.Template;
+import androidx.core.graphics.drawable.IconCompat;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleEventObserver;
 
@@ -44,9 +41,9 @@ import java.util.List;
  * selected route) it falls back to plain route order with
  * straight-line distances, and says so in the first row.
  *
- * Action strip holds at most one custom-title action (Car App Library
- * limit; two crashed よく行く店ナビ v0.12 in DHU). Paging is therefore
- * list-end rows, like fav v0.13.
+ * No action strip: the old 記録 button was prototype clutter (removed
+ * 2026-12-27); paging is list-end rows. Rows carry a kind icon and the
+ * remaining distance in the title (DHU look-and-feel fix 2026-12-27).
  */
 public final class RouteScreen extends Screen {
     private static final long REFRESH_MS = 15_000;
@@ -101,7 +98,7 @@ public final class RouteScreen extends Screen {
         int to = Math.min(from + capacity, displayPoints.size());
 
         ItemList.Builder list = new ItemList.Builder();
-        if (safePage == 0) {
+        if (safePage == 0 && !progressMode) {
             list.addItem(guidanceRow(here));
         }
         for (int i = from; i < to; i++) {
@@ -111,6 +108,12 @@ public final class RouteScreen extends Screen {
             list.addItem(new Row.Builder()
                     .setTitle("この先の地点はありません")
                     .addText("ルートの終点を通り過ぎた可能性があります")
+                    .build());
+        }
+        if (safePage + 1 == pageCount && !displayPoints.isEmpty()) {
+            list.addItem(new Row.Builder()
+                    .setTitle("施設表示は登録がある分のみ")
+                    .addText("表示なし≠施設なし。詳細はスマホ側で確認")
                     .build());
         }
         if (safePage > 0) {
@@ -146,19 +149,6 @@ public final class RouteScreen extends Screen {
                 .setTitle(route.routeLine)
                 .setHeaderAction(Action.BACK)
                 .setSingleList(list.build())
-                .setActionStrip(new ActionStrip.Builder()
-                        .addAction(new Action.Builder()
-                                .setTitle("記録")
-                                .setOnClickListener(() -> CarToast.makeText(
-                                        context,
-                                        DiagLog.recordMarker(context,
-                                                "RouteScreen(route=" + route.id
-                                                        + ",page=" + safePage + ")",
-                                                ConstraintManager
-                                                        .CONTENT_LIMIT_TYPE_LIST),
-                                        CarToast.LENGTH_LONG).show())
-                                .build())
-                        .build())
                 .build();
     }
 
@@ -186,45 +176,42 @@ public final class RouteScreen extends Screen {
         }
     }
 
+    /** Fallback-only status row; route line already sits in the header. */
     private Row guidanceRow(Location here) {
-        String status;
-        if (progressMode) {
-            status = "現在地から先の地点（距離は概算）";
-        } else if (here == null) {
-            status = "現在地が取れないためルート順に全地点を表示";
-        } else {
-            status = "選択ルートから離れているためルート順に全地点を表示";
-        }
+        String status = here == null
+                ? "現在地が取れないためルート順に全地点を表示"
+                : "選択ルートから離れているためルート順に全地点を表示";
         return new Row.Builder()
-                .setTitle("路線：" + route.routeLine)
-                .addText(status)
-                .addText("施設表示は登録がある分のみ（表示なし≠施設なし）")
-                .setOnClickListener(() -> DiagLog.log(getCarContext(), "car",
-                        "RouteScreen guidance row tap route=" + route.id))
+                .setTitle(status)
+                .addText("距離は現在地からの直線距離です")
                 .build();
     }
 
     private Row pointRow(Location here, SampleRoutes.Point point) {
-        Row.Builder row = new Row.Builder()
-                .setTitle(point.name)
-                .setOnClickListener(() -> openInNavi(point));
-        StringBuilder suffix = new StringBuilder(point.kindAndRoute());
-        String facilities = Facilities.labelFor(point);
-        if (facilities != null) {
-            suffix.append(" · ").append(facilities);
-        }
         Double remaining = remainingMeters(here, point);
-        if (remaining != null) {
-            SpannableStringBuilder text = new SpannableStringBuilder();
-            text.append("あと ");
-            text.append(" ", DistanceSpan.create(distanceOf(remaining)),
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            text.append(" · ").append(suffix);
-            row.addText(text);
-        } else {
-            row.addText(suffix.toString());
+        Row.Builder row = new Row.Builder()
+                .setTitle(SampleRoutes.carTitle(point, remaining, progressMode))
+                .setImage(kindIcon(point.kind))
+                .addText(point.kindAndRoute())
+                .setOnClickListener(() -> openInNavi(point));
+        String facilities = Facilities.topLabelFor(point, 4);
+        if (facilities != null) {
+            row.addText(facilities);
         }
         return row.build();
+    }
+
+    /** Kind icon generated by tools/make-row-icons.py. */
+    private CarIcon kindIcon(String kind) {
+        int resId;
+        switch (kind) {
+            case "SA": resId = R.drawable.ic_row_sa; break;
+            case "PA": resId = R.drawable.ic_row_pa; break;
+            case "JCT": resId = R.drawable.ic_row_jct; break;
+            default: resId = R.drawable.ic_row_ic; break;
+        }
+        return new CarIcon.Builder(
+                IconCompat.createWithResource(getCarContext(), resId)).build();
     }
 
     /**
@@ -288,13 +275,6 @@ public final class RouteScreen extends Screen {
         return 6;
     }
 
-    private static Distance distanceOf(double meters) {
-        if (meters < 1000) {
-            return Distance.create(Math.round(meters / 10.0) * 10.0,
-                    Distance.UNIT_METERS);
-        }
-        return Distance.create(meters / 1000.0, Distance.UNIT_KILOMETERS_P1);
-    }
 
     private static Location lastKnownLocation(Context context) {
         if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
