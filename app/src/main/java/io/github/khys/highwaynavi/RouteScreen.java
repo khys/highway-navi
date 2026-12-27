@@ -198,7 +198,7 @@ public final class RouteScreen extends Screen {
         return new Row.Builder()
                 .setTitle("路線：" + route.routeLine)
                 .addText(status)
-                .addText("施設表示はOSM登録分のみ（表示なし≠施設なし）")
+                .addText("施設表示は登録がある分のみ（表示なし≠施設なし）")
                 .setOnClickListener(() -> DiagLog.log(getCarContext(), "car",
                         "RouteScreen guidance row tap route=" + route.id))
                 .build();
