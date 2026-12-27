@@ -125,4 +125,34 @@ public final class SampleRoutes {
         }
         return String.format(Locale.JAPAN, "約%.1fkm", meters / 1000.0);
     }
+
+    /**
+     * Car-list row title with the remaining distance in the title
+     * itself (the distance buried in the subtitle was hard to pick out
+     * while driving, DHU check 2026-12-27). In fallback mode the
+     * distance is straight-line and says so, so it is not mistaken for
+     * route-along remaining distance.
+     */
+    public static String carTitle(Point point, Double remainingMeters,
+                                  boolean progressMode) {
+        if (remainingMeters == null) {
+            return point.name;
+        }
+        if (progressMode) {
+            return point.name + "　あと" + formatDistance(remainingMeters)
+                    .replace("約", "");
+        }
+        return point.name + "　直線で" + formatDistance(remainingMeters);
+    }
+
+    /** "地点8件（SA/PA 2件）" style summary for the route picker. */
+    public static String routeSummary(Route route) {
+        int restStops = 0;
+        for (Point p : route.points) {
+            if (p.kind.equals("SA") || p.kind.equals("PA")) {
+                restStops++;
+            }
+        }
+        return "地点" + route.points.size() + "件（SA/PA " + restStops + "件）";
+    }
 }
