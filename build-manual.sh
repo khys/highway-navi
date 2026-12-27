@@ -3,7 +3,7 @@
 # この環境では Gradle が Maven に到達できないため、依存 AAR/JAR は
 # tools/fetch-deps.py が curl で libs/ に取得し、ここで手作業で結合する
 # (リソース結合・マニフェスト結合・dex化)。
-# バージョン: versionCode 9 / versionName 0.9 (AndroidManifest と合わせて変更)
+# バージョン: versionCode 10 / versionName 0.10 (AndroidManifest と合わせて変更)
 set -e
 cd "$(dirname "$0")"
 TC="${ANDROID_TOOLCHAIN:-$HOME/workspace/android-toolchain}"
@@ -43,7 +43,7 @@ python3 tools/merge-manifests.py app/src/main/AndroidManifest.xml \
 aapt2 compile --dir app/src/main/res -o "$OUT/app-res.zip"
 aapt2 link -o "$OUT/unsigned.apk" -I "$AJAR" --manifest "$OUT/AndroidManifest.xml" \
   --java "$OUT/gen" --min-sdk-version 26 --target-sdk-version 36 \
-  --version-code 9 --version-name 0.9 --auto-add-overlay \
+  --version-code 10 --version-name 0.10 --auto-add-overlay \
   --extra-packages "$EXTRA_PACKAGES" \
   "$OUT/app-res.zip" "${RES_ZIPS[@]}"
 
