@@ -103,6 +103,20 @@ public final class HighwayNaviLogicTest {
                 "Ebina facilities: " + Facilities.labelFor(ebina));
         check(Facilities.labelFor(SampleRoutes.TOMEI.points.get(4)) == null,
                 "JCT no facilities");
+        // Union data: 売店/ATM added; labels capped at 7 items.
+        check(Facilities.labelFor(ebina).contains("売店")
+                && Facilities.labelFor(ebina).contains("ATM")
+                && Facilities.labelFor(ebina).contains("トイレ"),
+                "Ebina union facilities: " + Facilities.labelFor(ebina));
+        for (SampleRoutes.Route route : SampleRoutes.ALL) {
+            for (SampleRoutes.Point p : route.points) {
+                String label = Facilities.labelFor(p);
+                if (label != null) {
+                    check(label.split("・").length <= 7,
+                            p.name + " label within 7 items: " + label);
+                }
+            }
+        }
         for (SampleRoutes.Route route : SampleRoutes.ALL) {
             for (SampleRoutes.Point p : route.points) {
                 if (p.kind.equals("SA") || p.kind.equals("PA")) {
