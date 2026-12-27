@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- versionCode 10 / versionName 0.10 — keep in sync with app/build.gradle -->
+<!-- versionCode 11 / versionName 0.11 — keep in sync with app/build.gradle -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.khys.highwaynavi">
 
