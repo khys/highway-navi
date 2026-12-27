@@ -67,9 +67,9 @@ public final class MainActivity extends Activity {
 
     private void refresh() {
         root.removeAllViews();
-        root.addView(text("高速SA・JCTナビ（試作 v0.1）", 22, NAVY, true));
+        root.addView(text("高速SA・JCTナビ v0.11", 22, NAVY, true));
         root.addView(text("サンプル経路のSA/JCT一覧と路線名の並びを、Android Autoの"
-                + "車載画面で確認するための試作です。ナビ自体はYahoo!カーナビが担当します。",
+                + "車載画面で現在地から先のSA/PA・JCTを確認できます。ナビ自体はYahoo!カーナビが担当します。",
                 14, MUTED, false));
 
         if (!hasLocationPermission()) {
@@ -119,6 +119,10 @@ public final class MainActivity extends Activity {
                                 here.getLongitude(), point.lat, point.lon));
             }
             card.addView(text(detail, 14, MUTED, false));
+            String facilities = Facilities.labelFor(point);
+            if (facilities != null) {
+                card.addView(text("施設: " + facilities, 14, MUTED, false));
+            }
             card.setOnClickListener(v -> {
                 String error = NaviLauncher.launch(this, point, "スマホ");
                 if (error != null) {
