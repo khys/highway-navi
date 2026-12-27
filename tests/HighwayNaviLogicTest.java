@@ -126,6 +126,34 @@ public final class HighwayNaviLogicTest {
             }
         }
 
+        // Car title carries distance; fallback says straight-line.
+        check(SampleRoutes.carTitle(ebina, 33800.0, true)
+                .equals("海老名SA（下り）　あと33.8km"),
+                "car title progress: " + SampleRoutes.carTitle(ebina, 33800.0, true));
+        check(SampleRoutes.carTitle(ebina, 14000.0, false)
+                .equals("海老名SA（下り）　直線で約14.0km"),
+                "car title fallback: " + SampleRoutes.carTitle(ebina, 14000.0, false));
+        check(SampleRoutes.carTitle(ebina, null, true).equals(ebina.name),
+                "car title no location");
+        check(SampleRoutes.carTitle(ebina, 850.0, true).endsWith("あと850m"),
+                "car title meters");
+
+        // Car facility label capped at top 4; phone keeps full label.
+        String top = Facilities.topLabelFor(ebina, 4);
+        check(top != null && top.split("・").length == 4
+                && Facilities.labelFor(ebina).startsWith(top),
+                "top facilities: " + top);
+        check(Facilities.topLabelFor(SampleRoutes.TOMEI.points.get(4), 4) == null,
+                "JCT top facilities null");
+
+        // Route summary counts.
+        check(SampleRoutes.routeSummary(SampleRoutes.TOMEI)
+                .equals("地点6件（SA/PA 4件）"),
+                "tomei summary: " + SampleRoutes.routeSummary(SampleRoutes.TOMEI));
+        check(SampleRoutes.routeSummary(SampleRoutes.SHUTO_KANETSU)
+                .equals("地点8件（SA/PA 2件）"),
+                "shuto summary: " + SampleRoutes.routeSummary(SampleRoutes.SHUTO_KANETSU));
+
         System.out.println("OK " + passed + " checks passed");
     }
 }
