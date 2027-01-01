@@ -1,5 +1,4 @@
 import io.github.khys.highwaynavi.DiagLog;
-import io.github.khys.highwaynavi.NaviLauncher;
 import io.github.khys.highwaynavi.ReportSender;
 import io.github.khys.highwaynavi.Facilities;
 import io.github.khys.highwaynavi.RouteProgress;
@@ -46,14 +45,34 @@ public final class HighwayNaviLogicTest {
         check(SampleRoutes.formatDistance(850).equals("約850m"), "format m");
         check(SampleRoutes.formatDistance(12345).equals("約12.3km"), "format km");
 
-        // Handoff URIs carry coordinates and an encoded name.
-        String geo = NaviLauncher.buildGeoUri(takasaka);
-        check(geo.startsWith("geo:35.983174,139.380915?q=35.983174,139.380915("),
-                "geo uri shape: " + geo);
-        check(!geo.contains("高坂"), "geo uri name encoded");
-        String url = NaviLauncher.buildUrl(takasaka);
-        check(url.startsWith("yjcarnavi://navi/select?lat=35.983174&lon=139.380915&name="),
-                "yahoo url shape: " + url);
+        SampleRoutes.Point ebina = SampleRoutes.TOMEI.points.get(1);
+        // No navigation handoff: points only open facility detail
+        // (user decision 2027-01-01). Shop names are OSM-registered.
+        check(Facilities.shopsFor(ebina).length > 10,
+                "Ebina shop names: " + Facilities.shopsFor(ebina).length);
+        check(Facilities.shopsFor(takasaka).length == 3,
+                "Takasaka shop names");
+        check(Facilities.shopsFor(SampleRoutes.TOMEI.points.get(4)).length == 0,
+                "JCT no shop names");
+        String shopsSummary = Facilities.shopsSummaryFor(ebina, 6);
+        check(shopsSummary != null && shopsSummary.contains("ほか")
+                && shopsSummary.endsWith("件"),
+                "shops summary capped: " + shopsSummary);
+        check(Facilities.shopsSummaryFor(takasaka, 6)
+                        .equals("タリーズコーヒー、KEY'S CAFE、東日本宇佐美"),
+                "shops summary full: "
+                        + Facilities.shopsSummaryFor(takasaka, 6));
+        check(Facilities.shopsSummaryFor(
+                        SampleRoutes.TOMEI.points.get(4), 6) == null,
+                "JCT shops summary null");
+        for (SampleRoutes.Route route : SampleRoutes.ALL) {
+            for (SampleRoutes.Point pt : route.points) {
+                if (pt.kind.equals("SA") || pt.kind.equals("PA")) {
+                    check(Facilities.shopsFor(pt).length > 0,
+                            pt.name + " has shop names");
+                }
+            }
+        }
 
         // Log trimming keeps the tail at a line boundary.
         String trimmed = DiagLog.trimToLimit("a\nb\nc\nd\n", 4);
@@ -73,7 +92,6 @@ public final class HighwayNaviLogicTest {
         check(ReportSender.configured(), "report configured");
 
         // Progress: at 海老名SA, earlier points drop, 海老名 is nearest.
-        SampleRoutes.Point ebina = SampleRoutes.TOMEI.points.get(1);
         RouteProgress.Estimate est = RouteProgress.estimate(
                 SampleRoutes.TOMEI, ebina.lat, ebina.lon);
         check(est != null, "estimate at Ebina non-null");

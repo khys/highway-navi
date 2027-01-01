@@ -25,10 +25,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Phone side of the v0.1 prototype: pick a sample route, see its
- * SA/JCT points with straight-line distances, open official traffic
+ * Phone side: pick a sample route, see its SA/JCT points with
+ * straight-line distances and facility detail, open official traffic
  * pages, and share the verification log after a real-car check.
- * Navigation itself stays with Yahoo!カーナビ.
+ * Points are never handed to a navigation app as a destination
+ * (removed 2027-01-01: it overwrote the final destination).
  */
 public final class MainActivity extends Activity {
     private static final int REQ_LOCATION = 1;
@@ -67,16 +68,17 @@ public final class MainActivity extends Activity {
 
     private void refresh() {
         root.removeAllViews();
-        root.addView(text("高速SA・JCTナビ v0.11", 22, NAVY, true));
-        root.addView(text("サンプル経路のSA/JCT一覧と路線名の並びを、Android Autoの"
-                + "車載画面で現在地から先のSA/PA・JCTを確認できます。ナビ自体はYahoo!カーナビが担当します。",
+        root.addView(text("高速SA・JCTナビ v0.12", 22, NAVY, true));
+        root.addView(text("サンプル経路のSA/PA・JCTと路線名の並びを、Android Autoの"
+                + "車載画面で現在地から先の順に確認できます。寄るSA/PAを決めるための"
+                + "情報表示専用で、目的地の設定はしません。",
                 14, MUTED, false));
 
         if (!hasLocationPermission()) {
             LinearLayout card = card();
             card.addView(text("位置情報の許可", 16, NAVY, true));
             card.addView(text("車載画面に現在地と各地点までの距離を表示するために使います。"
-                    + "許可しなくても一覧と起動は使えます。", 14, MUTED, false));
+                    + "許可しなくても一覧と詳細表示は使えます。", 14, MUTED, false));
             Button grant = button("位置情報を許可する");
             grant.setOnClickListener(v -> requestPermissions(new String[]{
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -106,7 +108,7 @@ public final class MainActivity extends Activity {
 
         SampleRoutes.Route route = SampleRoutes.byId(selectedId);
         root.addView(sectionLabel("地点一覧：" + route.title));
-        root.addView(text("タップするとYahoo!カーナビでその地点を開きます（スマホ側）。",
+        root.addView(text("タップすると施設の詳細（店名の全件）を表示します。",
                 13, MUTED, false));
         Location here = lastKnownLocation();
         for (SampleRoutes.Point point : route.points) {
@@ -123,12 +125,11 @@ public final class MainActivity extends Activity {
             if (facilities != null) {
                 card.addView(text("施設: " + facilities, 14, MUTED, false));
             }
-            card.setOnClickListener(v -> {
-                String error = NaviLauncher.launch(this, point, "スマホ");
-                if (error != null) {
-                    Toast.makeText(this, error, Toast.LENGTH_LONG).show();
-                }
-            });
+            String distanceText = here == null ? null
+                    : "現在地から直線で" + SampleRoutes.formatDistance(
+                            SampleRoutes.distanceMeters(here.getLatitude(),
+                                    here.getLongitude(), point.lat, point.lon));
+            card.setOnClickListener(v -> showPointDetail(point, distanceText));
             root.addView(card);
         }
 
@@ -184,6 +185,46 @@ public final class MainActivity extends Activity {
         Button licenses = button("データ出典とライセンス");
         licenses.setOnClickListener(v -> showLicenses());
         root.addView(licenses);
+    }
+
+    /** Facility detail for one point: full label + all shop names. */
+    private void showPointDetail(SampleRoutes.Point point,
+                                 String distanceText) {
+        DiagLog.log(this, "phone", "point detail tap name=" + point.name
+                + " kind=" + point.kind);
+        StringBuilder body = new StringBuilder(point.kindAndRoute());
+        if (distanceText != null) {
+            body.append("\n").append(distanceText);
+        }
+        String facilities = Facilities.labelFor(point);
+        if (facilities != null) {
+            body.append("\n\n施設: ").append(facilities);
+            String[] shops = Facilities.shopsFor(point);
+            if (shops.length > 0) {
+                body.append("\n\n店名（OSM登録分 ").append(shops.length)
+                        .append("件）");
+                for (String shop : shops) {
+                    body.append("\n・").append(shop);
+                }
+            }
+            body.append("\n\n表示は登録がある分のみです。"
+                    + "表示がない施設・店がある場合があります。");
+        } else {
+            body.append("\n\n施設情報はありません（")
+                    .append(point.kind.equals("JCT")
+                            ? "路線の乗り換え地点" : "出入口")
+                    .append("）。");
+        }
+        TextView view = text(body.toString(), 14, 0xFF1A1A1A, false);
+        int pad = dp(16);
+        view.setPadding(pad, pad, pad, pad);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(view);
+        new AlertDialog.Builder(this)
+                .setTitle(point.name)
+                .setView(scroll)
+                .setPositiveButton("閉じる", null)
+                .show();
     }
 
     /** Data attribution + full license texts (res/raw/licenses.txt). */

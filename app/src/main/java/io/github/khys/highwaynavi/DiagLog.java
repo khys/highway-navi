@@ -1,13 +1,10 @@
 package io.github.khys.highwaynavi;
 
 import android.Manifest;
-import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.InstallSourceInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.Build;
 
 import androidx.car.app.CarContext;
@@ -146,7 +143,7 @@ public final class DiagLog {
         }
     }
 
-    /** Environment snapshot: app, install source, device, places, Yahoo app. */
+    /** Environment snapshot: app, install source, device, route. */
     public static void snapshot(Context context, String source) {
         PackageManager pm = context.getPackageManager();
         String pkg = context.getPackageName();
@@ -164,7 +161,6 @@ public final class DiagLog {
         SampleRoutes.Route route = SampleRoutes.byId(Settings.routeId(context));
         log(context, "env", "route=" + route.id + " points=" + route.points.size()
                 + " routeLine=" + route.routeLine);
-        log(context, "env", "yjcarnavi resolve: " + yahooResolve(context));
     }
 
     private static boolean granted(Context context, String permission) {
@@ -199,16 +195,6 @@ public final class DiagLog {
         return "installer=" + pm.getInstallerPackageName(pkg);
     }
 
-    private static String yahooResolve(Context context) {
-        Intent intent = new Intent(Intent.ACTION_VIEW,
-                Uri.parse("yjcarnavi://navi/select?lat=35.6815038&lon=139.766874"));
-        ComponentName resolved = intent.resolveActivity(context.getPackageManager());
-        if (resolved == null) {
-            return "none (Yahoo!カーナビ未検出)";
-        }
-        return resolved.flattenToShortString() + " "
-                + versionOf(context.getPackageManager(), resolved.getPackageName());
-    }
 
     /** Host facts needed for the highway-assist design, taken at session start. */
     public static void logCarHost(CarContext context) {

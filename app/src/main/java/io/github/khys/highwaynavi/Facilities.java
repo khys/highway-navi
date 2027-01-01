@@ -8,7 +8,10 @@ import java.util.Map;
  * tools/gen-facilities.py from OSM + Overture Maps Places data
  * (union; Overture release 2026-12-16.0, measured 2026-12-27).
  * Positive-only: a category appears only when a source has it
- * registered; no label does NOT mean no facility.
+ * registered; no label does NOT mean no facility. Shop names
+ * are OSM-registered only (Overture names carry opposite-
+ * direction contamination and spelling variants); an unlisted
+ * shop may still exist.
  * © OpenStreetMap contributors (ODbL); Overture Maps Foundation
  * (CDLA Permissive 2.0 / Apache 2.0 / CC0-1.0 by source).
  * License texts: res/raw/licenses.txt.
@@ -18,14 +21,22 @@ public final class Facilities {
     }
 
     private static final Map<String, String> BY_POINT = new HashMap<>();
+    private static final Map<String, String[]> SHOPS_BY_POINT =
+            new HashMap<>();
 
     static {
         BY_POINT.put("三芳PA（下り）", "食事・給油・売店・トイレ・ATM");
+        SHOPS_BY_POINT.put("三芳PA（下り）", new String[]{"スターバックス"});
         BY_POINT.put("高坂SA（下り）", "食事・給油・売店・トイレ・ATM");
+        SHOPS_BY_POINT.put("高坂SA（下り）", new String[]{"タリーズコーヒー", "KEY'S CAFE", "東日本宇佐美"});
         BY_POINT.put("海老名SA（下り）", "食事・給油・充電・コンビニ・売店・トイレ・ATM");
+        SHOPS_BY_POINT.put("海老名SA（下り）", new String[]{"ENEOS", "海鮮三崎港", "えびな蔵市", "海老名茶屋", "pasqua", "R.B.Foodiis Cube Plaza", "カルビーキッチン", "サーティワンアイスクリーム", "めん処信濃", "海老名うまいもの横丁", "ディッピンドッツアイスクリーム", "ぽるとがる", "丸の内ポールスター", "こめらく", "ゑびな軒", "吉匠", "吉野家", "シュガーバターの木", "Caffè Lisco", "いろどり家", "コールドストーン"});
         BY_POINT.put("中井PA（下り）", "食事・充電・コンビニ・売店・トイレ・ATM・シャワー");
+        SHOPS_BY_POINT.put("中井PA（下り）", new String[]{"ファミリーマート", "中井食堂"});
         BY_POINT.put("足柄SA（下り）", "食事・給油・充電・コンビニ・売店・トイレ・ATM");
+        SHOPS_BY_POINT.put("足柄SA（下り）", new String[]{"ENEOS", "らぽっぽ", "Suger Mt.", "中華万里", "ファミリーマート", "柿次郎", "CoCo壱番屋", "さぼてん", "足柄マルシェ", "わっぱや", "どんぶり", "崎陽軒", "富士見茶屋", "富士ミルクランド", "ロッテリア", "吉野家", "ベルベ", "スターバックス", "足柄麺宿", "足柄の森レストラン", "くくる"});
         BY_POINT.put("駿河湾沼津SA（下り）", "食事・給油・充電・コンビニ・売店・トイレ・ATM");
+        SHOPS_BY_POINT.put("駿河湾沼津SA（下り）", new String[]{"するが食堂", "ドライバーズスポット天神屋", "麺屋道神", "さかい庵", "ミニストップ", "上島珈琲店", "びっくりドンキー", "伊豆・村の駅", "駿河 Bakery & Cafe", "apollostation"});
     }
 
     /** "食事・給油・充電" style label, or null when nothing registered. */
@@ -39,9 +50,10 @@ public final class Facilities {
     /**
      * First {@code maxItems} categories of the full label, for the car
      * list where a 7-item label wrapped mid-word (DHU check
-     * 2026-12-27). The phone side shows the full label.
+     * 2026-12-27). The detail screens show the full label.
      */
-    public static String topLabelFor(SampleRoutes.Point point, int maxItems) {
+    public static String topLabelFor(SampleRoutes.Point point,
+                                       int maxItems) {
         String label = labelFor(point);
         if (label == null) {
             return null;
@@ -56,6 +68,39 @@ public final class Facilities {
                 sb.append("・");
             }
             sb.append(items[i]);
+        }
+        return sb.toString();
+    }
+
+    /** OSM-registered shop names, or an empty array when none. */
+    public static String[] shopsFor(SampleRoutes.Point point) {
+        if (!point.kind.equals("SA") && !point.kind.equals("PA")) {
+            return new String[0];
+        }
+        String[] shops = SHOPS_BY_POINT.get(point.name);
+        return shops == null ? new String[0] : shops.clone();
+    }
+
+    /**
+     * "店A、店B、ほか3件" style shop summary capped at {@code maxItems},
+     * for the car detail pane; null when no shop name is registered.
+     */
+    public static String shopsSummaryFor(SampleRoutes.Point point,
+                                         int maxItems) {
+        String[] shops = shopsFor(point);
+        if (shops.length == 0) {
+            return null;
+        }
+        int shown = Math.min(maxItems, shops.length);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                sb.append("、");
+            }
+            sb.append(shops[i]);
+        }
+        if (shops.length > shown) {
+            sb.append("、ほか").append(shops.length - shown).append("件");
         }
         return sb.toString();
     }

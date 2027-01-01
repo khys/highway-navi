@@ -41,7 +41,7 @@ done
 aapt2 link --proto-format -o "$AAB_OUT/proto.apk" -I "$AJAR" \
   --manifest "$OUT/AndroidManifest.xml" \
   --min-sdk-version 26 --target-sdk-version 36 \
-  --version-code 11 --version-name 0.11 --auto-add-overlay \
+  --version-code 12 --version-name 0.12 --auto-add-overlay \
   --extra-packages "$EXTRA_PACKAGES" \
   "$OUT/app-res.zip" "${RES_ZIPS[@]}"
 

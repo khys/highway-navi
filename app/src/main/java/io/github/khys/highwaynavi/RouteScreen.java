@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.os.Looper;
 
 import androidx.car.app.CarContext;
-import androidx.car.app.CarToast;
 import androidx.car.app.Screen;
 import androidx.car.app.constraints.ConstraintManager;
 import androidx.car.app.model.Action;
@@ -44,6 +43,9 @@ import java.util.List;
  * No action strip: the old 記録 button was prototype clutter (removed
  * 2026-12-27); paging is list-end rows. Rows carry a kind icon and the
  * remaining distance in the title (DHU look-and-feel fix 2026-12-27).
+ * Tapping a row opens PointDetailScreen (facility detail) only; the
+ * old destination handoff to a navigation app was removed 2027-01-01
+ * (it overwrote the final destination).
  */
 public final class RouteScreen extends Screen {
     private static final long REFRESH_MS = 15_000;
@@ -113,7 +115,7 @@ public final class RouteScreen extends Screen {
         if (safePage + 1 == pageCount && !displayPoints.isEmpty()) {
             list.addItem(new Row.Builder()
                     .setTitle("施設表示は登録がある分のみ")
-                    .addText("表示なし≠施設なし。詳細はスマホ側で確認")
+                    .addText("表示なし≠施設なし。タップで詳細")
                     .build());
         }
         if (safePage > 0) {
@@ -193,7 +195,7 @@ public final class RouteScreen extends Screen {
                 .setTitle(SampleRoutes.carTitle(point, remaining, progressMode))
                 .setImage(kindIcon(point.kind))
                 .addText(point.kindAndRoute())
-                .setOnClickListener(() -> openInNavi(point));
+                .setOnClickListener(() -> openDetail(point, remaining));
         String facilities = Facilities.topLabelFor(point, 4);
         if (facilities != null) {
             row.addText(facilities);
@@ -239,17 +241,20 @@ public final class RouteScreen extends Screen {
                 here.getLongitude(), point.lat, point.lon);
     }
 
-    private void openInNavi(SampleRoutes.Point point) {
+    private void openDetail(SampleRoutes.Point point, Double remaining) {
         CarContext context = getCarContext();
         DiagLog.log(context, "car", "RouteScreen row tap name=" + point.name
                 + " kind=" + point.kind + " route=" + route.id + " page=" + page);
-        String error = NaviLauncher.launchCar(context, point);
-        if (error != null) {
-            CarToast.makeText(context, error, CarToast.LENGTH_LONG).show();
-        } else {
-            CarToast.makeText(context, "ナビを開きます: " + point.name,
-                    CarToast.LENGTH_SHORT).show();
+        String distanceLabel = null;
+        if (remaining != null) {
+            distanceLabel = progressMode
+                    ? "あと" + SampleRoutes.formatDistance(remaining)
+                            .replace("約", "")
+                    : "現在地から直線で"
+                            + SampleRoutes.formatDistance(remaining);
         }
+        getScreenManager().push(
+                new PointDetailScreen(context, point, distanceLabel));
     }
 
     /** Provider / age / accuracy only; coordinates stay out of the log. */

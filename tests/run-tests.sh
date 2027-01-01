@@ -16,6 +16,5 @@ CP="$AJAR:$OUT/car-app.jar:libs/lifecycle-common-jvm-2.8.7.jar"
   app/src/main/java/io/github/khys/highwaynavi/Settings.java \
   app/src/main/java/io/github/khys/highwaynavi/DiagLog.java \
   app/src/main/java/io/github/khys/highwaynavi/ReportSender.java \
-  app/src/main/java/io/github/khys/highwaynavi/NaviLauncher.java \
   tests/HighwayNaviLogicTest.java
 "$JAVA_HOME/bin/java" -cp "$OUT:$CP" HighwayNaviLogicTest
