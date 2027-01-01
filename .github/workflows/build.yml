@@ -1,7 +1,7 @@
 # push / pull request: JVMテストと署名なし（デバッグ鍵）APKビルド。
 # workflow_dispatch（release_aab=true、既定）か v* タグ push:
 #   上記に加えて統一鍵で署名した AAB（bundleRelease）を作り、
-#   署名検証のうえアーティファクトとして保存する。Playへの
+#   署名検証のうえ下書きRelease（ci-latest）に添付する。Playへの
 #   アップロードはしない。
 # 鍵はリポジトリの Actions Secrets にのみ置く（値はここに書かない）:
 #   MUSE_UNIFIED_KEYSTORE_B64       統一鍵 keystore の base64
@@ -28,7 +28,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -82,14 +82,22 @@ jobs:
         if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Upload debug APK
-        if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
-        uses: actions/upload-artifact@v7
-        with:
-          name: HighwayNavi-debug
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 30
-
+      # 取得はRelease経由のみ（artifact zipは取得先ホストが毎回変わり
+      # 承認カードが出るため不使用）。ci-latestは下書きReleaseで非公開。
+      - name: Publish debug APK to ci-latest draft release
+        if: (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SRC="$(ls app/build/outputs/apk/debug/*.apk)"
+          cp "$SRC" "$RUNNER_TEMP/HighwayNavi-debug.apk"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -qx ci-latest; then
+            gh release create ci-latest --repo "$GITHUB_REPOSITORY" --draft \
+              --title "ci-latest" --notes "CI build assets for retrieval (draft; not a public release)" \
+              --target "$GITHUB_SHA" || true
+          fi
+          gh release upload ci-latest "$RUNNER_TEMP/HighwayNavi-debug.apk" --repo "$GITHUB_REPOSITORY" --clobber
+          sha256sum "$RUNNER_TEMP/HighwayNavi-debug.apk"
       # ここから署名AAB（SIGN_AAB のときだけ）。Secrets 未登録なら
       # 署名なしAABを黙って作らず、明示エラーで止める。
       - name: Restore signing key from secrets
@@ -128,14 +136,22 @@ jobs:
           echo "AAB signature verified (unified key): $AAB"
           sha256sum "$AAB"
 
-      - name: Upload signed release AAB
+      # 取得はRelease経由のみ（artifact zipは取得先ホストが毎回変わり
+      # 承認カードが出るため不使用）。ci-latestは下書きReleaseで非公開。
+      - name: Publish signed release AAB to ci-latest draft release
         if: env.SIGN_AAB == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: HighwayNavi-release-aab
-          path: app/build/outputs/bundle/release/*.aab
-          retention-days: 30
-
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SRC="$(ls app/build/outputs/bundle/release/*.aab)"
+          cp "$SRC" "$RUNNER_TEMP/HighwayNavi.aab"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -qx ci-latest; then
+            gh release create ci-latest --repo "$GITHUB_REPOSITORY" --draft \
+              --title "ci-latest" --notes "CI build assets for retrieval (draft; not a public release)" \
+              --target "$GITHUB_SHA" || true
+          fi
+          gh release upload ci-latest "$RUNNER_TEMP/HighwayNavi.aab" --repo "$GITHUB_REPOSITORY" --clobber
+          sha256sum "$RUNNER_TEMP/HighwayNavi.aab"
       - name: Remove restored signing key
         if: always() && env.SIGN_AAB == 'true'
         run: rm -f "$RUNNER_TEMP/muse-unified.keystore"
